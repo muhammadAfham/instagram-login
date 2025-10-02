@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>User Login/Register + Protected Admin</title>
+  <style>
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background: linear-gradient(120deg, #f58529, #dd2a7b, #8134af, #515bd4);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      margin: 0;
+    }
+
+    .form-container {
+      background: #fff;
+      padding: 40px 30px;
+      border-radius: 12px;
+      width: 340px;
+      box-shadow: 0 6px 15px rgba(0,0,0,0.15);
+      text-align: center;
+      position: relative;
+    }
+
+    .form-container::before {
+      content: "Instagram";
+      display: block;
+      font-size: 28px;
+      font-weight: bold;
+      font-family: 'Brush Script MT', cursive;
+      margin-bottom: 20px;
+      color: #262626;
+    }
+
+    input {
+      width: 100%;
+      padding: 12px;
+      margin: 10px 0;
+      border: 1px solid #dbdbdb;
+      border-radius: 6px;
+      background: #fafafa;
+      font-size: 14px;
+      outline: none;
+      transition: border 0.2s ease;
+    }
+
+    input:focus {
+      border: 1px solid #a29bfe;
+      background: #fff;
+    }
+
+    button {
+      width: 100%;
+      padding: 12px;
+      background: #0095f6;
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-weight: bold;
+      margin-top: 10px;
+      transition: background 0.3s ease;
+    }
+
+    button:hover { background: #007acc; }
+
+    .form-container::after {
+      content: "By signing up, you agree to our Terms, Data Policy and Cookies Policy.";
+      display: block;
+      font-size: 12px;
+      color: #8e8e8e;
+      margin-top: 15px;
+      line-height: 1.4;
+    }
+
+    .admin-btn {
+      margin-top: 8px;
+      background: #222;
+      color: #fff;
+      font-size: 13px;
+    }
+
+    /* Admin panel styles (hidden by default) */
+    .admin-panel {
+      position: fixed;
+      inset: 0;
+      display: none; /* hidden until correct password */
+      justify-content: center;
+      align-items: center;
+      background: rgba(0,0,0,0.45);
+      padding: 20px;
+      z-index: 9999;
+    }
+
+    .admin-card {
+      width: 90%;
+      max-width: 900px;
+      background: #fff;
+      border-radius: 10px;
+      padding: 18px;
+      box-shadow: 0 8px 30px rgba(0,0,0,0.2);
+    }
+
+    .admin-card h2 {
+      margin: 0 0 12px 0;
+      font-family: Arial, sans-serif;
+    }
+
+    table { width: 100%; border-collapse: collapse; background: #fff; }
+    th, td { padding: 10px; border: 1px solid #ddd; text-align: left; font-family: Arial, sans-serif; font-size: 14px; }
+    th { background: #007bff; color: #fff; text-align: left; }
+    .close-admin { float: right; background: #e74c3c; border: none; padding: 8px 12px; color: #fff; border-radius: 6px; cursor: pointer; }
+    .controls { display:flex; gap:10px; margin-bottom:12px; align-items:center; }
+    .small { padding: 8px 10px; font-size: 13px; border-radius:6px; border:1px solid #ccc; background:#f2f2f2; cursor:pointer; }
+  </style>
+</head>
+<body>
+
+  <div class="form-container" role="main" aria-label="User registration">
+    <input type="text" id="username" placeholder="Enter Username" required>
+    <input type="email" id="email" placeholder="Enter Email" required>
+    <input type="password" id="password" placeholder="Enter Password" required>
+    <button onclick="saveUser()">Register</button>
+
+    <!-- Admin access button triggers password prompt -->
+    <button class="admin-btn" onclick="requestAdminAccess()">Admin Panel (Protected)</button>
+  </div>
+
+  <!-- Admin panel (hidden) -->
+  <div id="adminPanel" class="admin-panel" aria-hidden="true">
+    <div class="admin-card" role="dialog" aria-modal="true" aria-label="Admin panel">
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
+        <h2>Admin Panel - User Data</h2>
+        <div>
+          <button class="small" onclick="exportCSV()">Export CSV</button>
+          <button class="small" onclick="clearUsersConfirm()">Clear All Users</button>
+          <button class="close-admin" onclick="closeAdmin()">Close</button>
+        </div>
+      </div>
+
+      <table aria-describedby="userTable">
+        <thead>
+          <tr>
+            <th>Username</th>
+            <th>Email</th>
+            <th>Password</th>
+          </tr>
+        </thead>
+        <tbody id="userTable"></tbody>
+      </table>
+      <p style="font-size:12px;color:#666;margin-top:10px;">Note: This admin gate is client-side only (password is checked in JavaScript). For production use, protect admin pages on the server.</p>
+    </div>
+  </div>
+
+  <script>
+    // === User registration ===
+    function saveUser() {
+      const username = document.getElementById("username").value.trim();
+      const email = document.getElementById("email").value.trim();
+      const password = document.getElementById("password").value;
+
+      if (username && email && password) {
+        let users = JSON.parse(localStorage.getItem("users")) || [];
+        users.push({ username, email, password });
+        localStorage.setItem("users", JSON.stringify(users));
+        alert("Registered!");
+        document.getElementById("username").value = "";
+        document.getElementById("email").value = "";
+        document.getElementById("password").value = "";
+      } else {
+        alert("Please fill all fields");
+      }
+    }
+
+    // === Admin access protection ===
+    // Secret password requested by user: "5566"
+    const ADMIN_SECRET = "5566";
+
+    function requestAdminAccess() {
+      // simple prompt-based password entry
+      const entered = prompt("Enter admin password to access the admin panel:");
+      if (entered === null) return; // user cancelled
+      if (entered === ADMIN_SECRET) {
+        openAdmin();
+      } else {
+        alert("Incorrect password.");
+      }
+    }
+
+    function openAdmin() {
+      populateAdminTable();
+      const panel = document.getElementById("adminPanel");
+      panel.style.display = "flex";
+      panel.setAttribute("aria-hidden", "false");
+    }
+
+    function closeAdmin() {
+      const panel = document.getElementById("adminPanel");
+      panel.style.display = "none";
+      panel.setAttribute("aria-hidden", "true");
+      // for safety, clear table content
+      document.getElementById("userTable").innerHTML = "";
+    }
+
+    function populateAdminTable() {
+      const users = JSON.parse(localStorage.getItem("users")) || [];
+      const tableBody = document.getElementById("userTable");
+      tableBody.innerHTML = ""; // reset
+
+      if (users.length === 0) {
+        tableBody.innerHTML = `<tr><td colspan="3" style="text-align:center;color:#666;">No users registered.</td></tr>`;
+        return;
+      }
+
+      users.forEach(user => {
+        // simple escaping to avoid injecting HTML
+        const u = escapeHtml(user.username || "");
+        const e = escapeHtml(user.email || "");
+        const p = escapeHtml(user.password || "");
+        const row = `<tr>
+                      <td>${u}</td>
+                      <td>${e}</td>
+                      <td>${p}</td>
+                     </tr>`;
+        tableBody.innerHTML += row;
+      });
+    }
+
+    // Simple HTML escape to reduce injection risk in this client-side demo
+    function escapeHtml(str) {
+      return String(str)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#039;");
+    }
+
+    // === Extra admin utilities ===
+    function clearUsersConfirm() {
+      if (!confirm("Remove all users from localStorage? This cannot be undone.")) return;
+      localStorage.removeItem("users");
+      populateAdminTable();
+      alert("All users removed.");
+    }
+
+    function exportCSV() {
+      const users = JSON.parse(localStorage.getItem("users")) || [];
+      if (users.length === 0) { alert("No users to export."); return; }
+
+      const header = ["Username","Email","Password"];
+      const rows = users.map(u => [u.username, u.email, u.password]);
+      const csvContent = [header, ...rows].map(r => r.map(cell => `"${String(cell).replaceAll('"','""')}"`).join(",")).join("\r\n");
+
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "users_export.csv";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    // Optional: keyboard shortcut for admin (Ctrl+Alt+A)
+    document.addEventListener("keydown", function(e) {
+      if (e.ctrlKey && e.altKey && e.key.toLowerCase() === "a") {
+        requestAdminAccess();
+      }
+    });
+
+    // Accessibility: close admin panel with Escape
+    document.addEventListener("keydown", function(e) {
+      if (e.key === "Escape") {
+        const panel = document.getElementById("adminPanel");
+        if (panel.style.display === "flex") closeAdmin();
+      }
+    });
+  </script>
+
+</body>
+</html>
+<!--  -->
